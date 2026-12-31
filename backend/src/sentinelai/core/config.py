@@ -99,6 +99,28 @@ def load_groq_settings(env_file: Path | None = None) -> GroqSettings:
     return GroqSettings(_env_file=env_file, _env_file_encoding="utf-8")
 
 
+class GeminiLiveSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+
+    gemini_api_key: SecretStr = Field(repr=False)
+    gemini_live_model: Literal["gemini-live-1"] = "gemini-live-1"
+    gemini_live_max_session_seconds: int = Field(default=300, ge=30, le=600)
+
+    @field_validator("gemini_api_key")
+    @classmethod
+    def validate_api_key(cls, key: SecretStr) -> SecretStr:
+        value = key.get_secret_value()
+        if not value or not value.isascii() or any(c.isspace() for c in value):
+            raise ValueError("GEMINI_API_KEY must be a nonempty API key.")
+        return key
+
+
+def load_gemini_live_settings(env_file: Path | None = None) -> GeminiLiveSettings:
+    return GeminiLiveSettings(_env_file=env_file, _env_file_encoding="utf-8")
+
+
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(
         extra="ignore", frozen=True, hide_input_in_errors=True
@@ -110,6 +132,7 @@ class AuthSettings(BaseSettings):
     auth_requests_per_minute: int = Field(default=10, ge=1, le=1000)
     payment_requests_per_minute: int = Field(default=5, ge=1, le=1000)
     support_requests_per_minute: int = Field(default=10, ge=1, le=1000)
+    voice_sessions_per_minute: int = Field(default=2, ge=1, le=100)
 
     @field_validator("auth_secret_key")
     @classmethod
