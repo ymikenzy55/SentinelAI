@@ -12,6 +12,7 @@ from sentinelai.api.dependencies import (
     get_pawapay_client,
     get_session,
 )
+from sentinelai.api.rate_limiting import enforce_payment_rate_limit
 from sentinelai.api.schemas import (
     PaymentInitiationResponse,
     PaymentRequest,
@@ -28,7 +29,11 @@ from sentinelai.repositories.transactions import (
 router = APIRouter()
 
 
-@router.post("/payments", response_model=PaymentInitiationResponse)
+@router.post(
+    "/payments",
+    response_model=PaymentInitiationResponse,
+    dependencies=[Depends(enforce_payment_rate_limit)],
+)
 async def initiate_payment(
     payload: PaymentRequest,
     session: Annotated[AsyncSession, Depends(get_session)],

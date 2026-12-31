@@ -107,6 +107,9 @@ class AuthSettings(BaseSettings):
     auth_secret_key: SecretStr = Field(repr=False)
     access_token_minutes: int = Field(default=15, ge=1, le=60)
     cors_origins: list[str] = Field(default_factory=list)
+    auth_requests_per_minute: int = Field(default=10, ge=1, le=1000)
+    payment_requests_per_minute: int = Field(default=5, ge=1, le=1000)
+    support_requests_per_minute: int = Field(default=10, ge=1, le=1000)
 
     @field_validator("auth_secret_key")
     @classmethod
@@ -138,3 +141,42 @@ class AuthSettings(BaseSettings):
 
 def load_auth_settings(env_file: Path | None = None) -> AuthSettings:
     return AuthSettings(_env_file=env_file, _env_file_encoding="utf-8")
+
+
+class PawaPayCallbackSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+
+    pawapay_deposit_callback_url: str
+    pawapay_refund_callback_url: str
+
+    @field_validator(
+        "pawapay_deposit_callback_url",
+        "pawapay_refund_callback_url",
+    )
+    @classmethod
+    def validate_callback_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            value != value.strip()
+            or parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.fragment
+        ):
+            raise ValueError("PawaPay callback URLs must be explicit HTTPS URLs.")
+        try:
+            port = parsed.port
+        except ValueError:
+            raise ValueError("PawaPay callback URL has an invalid port.") from None
+        if port == 0:
+            raise ValueError("PawaPay callback URL has an invalid port.")
+        return value
+
+
+def load_pawapay_callback_settings(
+    env_file: Path | None = None,
+) -> PawaPayCallbackSettings:
+    return PawaPayCallbackSettings(_env_file=env_file, _env_file_encoding="utf-8")

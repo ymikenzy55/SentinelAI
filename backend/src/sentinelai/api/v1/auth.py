@@ -9,6 +9,7 @@ from sentinelai.api.dependencies import (
     get_current_user,
     get_session,
 )
+from sentinelai.api.rate_limiting import enforce_auth_rate_limit
 from sentinelai.api.schemas import (
     LoginRequest,
     RegisterRequest,
@@ -27,6 +28,7 @@ router = APIRouter()
     "/auth/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_auth_rate_limit)],
 )
 async def register(
     payload: RegisterRequest,
@@ -52,7 +54,11 @@ async def register(
         raise
 
 
-@router.post("/auth/login", response_model=TokenResponse)
+@router.post(
+    "/auth/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(enforce_auth_rate_limit)],
+)
 async def login(
     payload: LoginRequest,
     session: Annotated[AsyncSession, Depends(get_session)],

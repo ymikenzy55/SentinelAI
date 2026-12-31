@@ -16,6 +16,7 @@ from sentinelai.api.dependencies import (
     get_pawapay_client,
     get_session,
 )
+from sentinelai.api.rate_limiting import enforce_support_rate_limit
 from sentinelai.api.schemas import (
     ConversationDetailResponse,
     ConversationResponse,
@@ -101,6 +102,7 @@ async def get_conversation(
 @router.post(
     "/conversations/{conversation_id}/messages",
     response_model=MessageResponse,
+    dependencies=[Depends(enforce_support_rate_limit)],
 )
 async def send_message(
     conversation_id: UUID,

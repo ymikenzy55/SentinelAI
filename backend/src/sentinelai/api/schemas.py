@@ -69,6 +69,46 @@ class TransactionResponse(BaseModel):
     updated_at: datetime
 
 
+class RefundRegistrationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transaction_id: UUID
+    amount: str = Field(min_length=1, max_length=24)
+
+    @field_validator("amount")
+    @classmethod
+    def validate_refund_amount(cls, value: str) -> str:
+        try:
+            validate_amount(Decimal(value), "GHS")
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError("Amount must be a positive GHS decimal string.") from None
+        return value
+
+
+class RefundRejectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=256)
+
+
+class RefundResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    customer_id: UUID
+    transaction_id: UUID
+    provider_refund_id: UUID
+    amount: Decimal
+    currency: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class RefundRegistrationResponse(RefundResponse):
+    provider_deposit_id: UUID
+
+
 class PaymentInitiationResponse(BaseModel):
     transaction: TransactionResponse
     provider_status: str

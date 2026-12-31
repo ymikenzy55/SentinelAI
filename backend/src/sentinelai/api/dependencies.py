@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from sentinelai.core.config import (
     AuthSettings,
+    PawaPayCallbackSettings,
+    load_pawapay_callback_settings,
     load_pawapay_settings,
 )
 from sentinelai.core.security import decode_access_token
@@ -34,6 +36,19 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 def get_auth_settings(request: Request) -> AuthSettings:
     return request.app.state.auth_settings
+
+
+def get_pawapay_callback_settings(request: Request) -> PawaPayCallbackSettings:
+    configured = request.app.state.pawapay_callback_settings
+    if configured is not None:
+        return configured
+    try:
+        return load_pawapay_callback_settings()
+    except ValidationError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Payment callbacks are not configured.",
+        ) from None
 
 
 async def get_current_user(

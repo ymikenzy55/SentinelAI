@@ -1,17 +1,17 @@
 # Runtime Validation Report
 
-**Generated**: 2026-12-31T14:34:25Z
 **Target**: `backend`
 
 ## Summary
 
 | Step | Status | Exit Code | Details |
 |---|---|---:|---|
-| Startup | PASS | 0 | Uvicorn served an isolated app on localhost; `/health` returned 200 and an unauthenticated protected route returned 401. |
-| Integration tests | PASS | 0 | `uv run pytest -q`: 178 passed, 11 skipped. SQLite-backed API tests and existing offline tests passed. |
-| API flow tests | PARTIAL | 0 | 11 FastAPI TestClient tests exercised registration/login, ownership, idempotent payments, support workflow gating, and callbacks. External provider calls were mocked. |
+| Startup | PASS | 0 | FastAPI TestClient started the app; `/health` returned 200 and an unauthenticated protected route returned 401. |
+| Integration tests | PASS | 0 | `uv run pytest -q`: 184 passed, 11 skipped. SQLite-backed API tests and offline tests passed. |
+| API flow tests | PASS | 0 | 17 API tests cover registration/login, ownership, payments, signed callback verification, refund reconciliation, and rate limiting. Provider calls were mocked. |
+| Migration generation | PASS | 0 | Offline Alembic SQL generation reached revision `0003` and included refund, refund-event, and rate-limit tables. |
 
-**Overall**: NEEDS_SIGNOFF
+**Overall**: NEEDS_SIGNOFF — code-level Phase 7 fixes are implemented; live PostgreSQL and PawaPay verification remain outstanding.
 
 ## Environment and capability decisions
 
@@ -27,25 +27,33 @@ used, and no database migration was applied.
 
 ## Test evidence
 
-- `uv run pytest -q` — exit code 0; 178 passed, 11 skipped.
-- `uv run ruff check --no-cache .` — passed.
-- `uv run ruff format --check --no-cache .` — passed.
+- `uv run pytest -q` — exit code 0; 184 passed, 11 skipped.
+- `uv run ruff check --no-cache src tests migrations` — passed.
+- `uv run ruff format --check --no-cache src tests migrations` — passed.
 - `uv sync --locked --check` — passed.
-- Uvicorn smoke test — passed with a temporary SQLite session factory; `/health` returned
-  200 and `/api/v1/users/me` without credentials returned 401.
+- Offline Alembic upgrade SQL generation — passed through revision `0003`; no configured
+  database was contacted or migrated.
 - API tests use per-test temporary SQLite files and synthetic user/transaction IDs.
+- Signed callback tests use an ephemeral P-256 key and mocked PawaPay public-key response;
+  the key-fetch URL was separately checked against PawaPay's live sandbox endpoint.
 
 The 11 skipped tests require explicit real-service configuration: two Groq tests, two
 PawaPay sandbox tests, and seven PostgreSQL tests. PostgreSQL locking, constraints, and
 provider behavior therefore remain unverified in this run.
 
-## Gaps and remaining Phase 7 work
+## Phase 7 implementation and remaining deployment checks
 
-- Refund callback processing is deliberately disabled (HTTP 501) because the schema has
-  no refund records. Do not configure a refund callback.
-- An upstream rate limiter is still required before public deployment.
-- Deposit callback acceptance is restricted to the documented PawaPay sandbox source IP;
-  production callback ingress is not configured.
+- RFC 9421 `sig-pp` verification now checks the exact request bytes, SHA-512 digest,
+  expiry, configured callback URL components, and cached PawaPay P-256 keys. Unknown
+  signature labels are ignored; unsigned or invalid callbacks fail closed.
+- Refund callbacks correlate by locally registered refund ID, verify amount/currency,
+  persist idempotent final events, and move discrepancies to `NEEDS_REVIEW`. Refund
+  initiation remains outside the API; administrator registration and provider rejection
+  tracking are audit logged.
+- Authentication, payment initiation, support messages, and administrator refund
+  operations use atomic database-backed rate limits. Migration `0003` is required.
+- Callback ingress still requires the configured PawaPay source IP and exact HTTPS
+  callback URLs; signed callbacks must be enabled in the sandbox dashboard.
 - The database fallback does not verify PostgreSQL-specific runtime behavior.
 - Live Groq, PawaPay, and PostgreSQL integrations were not run.
 
@@ -59,7 +67,7 @@ environment:
   infra-tier: FALLBACK(embedded/in-memory) — Docker CLI unavailable; SQLite used for API tests
   browser-tier: NOT_REQUIRED — API-only service
 startup: PASS — Uvicorn smoke harness, /health returned 200
-integration: PASS — exit_code: 0, passed: 178, failed: 0, skipped: 11; SQLite/offline scope; PostgreSQL and provider integrations unverified
-e2e: PARTIAL — exit_code: 0; 11 API flow tests plus live localhost smoke; provider calls mocked, no browser UI
-overall: NEEDS_SIGNOFF — core API tests pass; PostgreSQL/provider integration, refund callback, and public rate limiting remain outstanding
+integration: PASS — exit_code: 0, passed: 184, failed: 0, skipped: 11; SQLite/offline scope; PostgreSQL and provider integrations unverified
+e2e: PASS — exit_code: 0; 17 API flow tests, provider calls mocked, no browser UI
+overall: NEEDS_SIGNOFF — Phase 7 fixes implemented; PostgreSQL/provider setup and deployment verification remain outstanding
 ```

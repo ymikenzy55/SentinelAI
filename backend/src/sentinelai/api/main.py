@@ -13,11 +13,15 @@ from sentinelai.api.dependencies import get_session
 from sentinelai.api.v1 import router as api_router
 from sentinelai.core.config import (
     AuthSettings,
+    PawaPayCallbackSettings,
     load_auth_settings,
     load_database_settings,
 )
 from sentinelai.db.session import create_engine
 from sentinelai.db.session import session_factory as make_session_factory
+from sentinelai.integrations.pawapay.callback_signatures import (
+    PawaPayCallbackVerifier,
+)
 from sentinelai.integrations.pawapay.client import PawaPayClient
 
 
@@ -26,6 +30,8 @@ def create_app(
     auth_settings: AuthSettings | None = None,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
     pawapay_client: PawaPayClient | None = None,
+    pawapay_callback_settings: PawaPayCallbackSettings | None = None,
+    pawapay_callback_verifier: PawaPayCallbackVerifier | None = None,
 ) -> FastAPI:
     settings = auth_settings or load_auth_settings()
     engine = None
@@ -47,6 +53,10 @@ def create_app(
     app.state.auth_settings = settings
     app.state.session_factory = session_factory
     app.state.pawapay_client = pawapay_client
+    app.state.pawapay_callback_settings = pawapay_callback_settings
+    app.state.pawapay_callback_verifier = (
+        pawapay_callback_verifier or PawaPayCallbackVerifier()
+    )
 
     if settings.cors_origins:
         app.add_middleware(
