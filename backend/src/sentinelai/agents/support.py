@@ -1,9 +1,12 @@
-import asyncio
 import json
 
 import httpx
 from pydantic import ValidationError
 
+from sentinelai.agents.groq import (
+    GroqChatClient,
+    GroqResponseError,
+)
 from sentinelai.agents.schemas import CustomerSupportRequest, CustomerSupportResult
 from sentinelai.agents.tools import (
     PaymentInvestigationTools,
@@ -13,22 +16,6 @@ from sentinelai.agents.tools import (
 from sentinelai.core.config import GroqSettings
 
 
-class GroqAgentError(Exception):
-    """Safe Groq error with no credential or provider response data."""
-
-
-class GroqAuthenticationError(GroqAgentError):
-    pass
-
-
-class GroqUnavailableError(GroqAgentError):
-    pass
-
-
-class GroqResponseError(GroqAgentError):
-    pass
-
-
 class CustomerSupportAgent:
     def __init__(
         self,
@@ -36,59 +23,18 @@ class CustomerSupportAgent:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        api_key = settings.groq_api_key.get_secret_value()
         self._settings = settings
-        self._timeout = settings.groq_timeout_seconds
-        self._http = httpx.AsyncClient(
-            base_url=settings.groq_base_url,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Accept": "application/json",
-            },
-            timeout=self._timeout,
-            follow_redirects=False,
-            trust_env=False,
-            transport=transport,
-        )
+        self._client = GroqChatClient(settings, transport=transport)
 
     async def __aenter__(self) -> "CustomerSupportAgent":
-        await self._http.__aenter__()
+        await self._client.__aenter__()
         return self
 
     async def __aexit__(self, *args: object) -> None:
-        await self._http.aclose()
+        await self._client.__aexit__(*args)
 
     async def _completion(self, payload: dict) -> dict:
-        try:
-            async with asyncio.timeout(self._timeout):
-                async with self._http.stream(
-                    "POST",
-                    "/chat/completions",
-                    json=payload,
-                ) as response:
-                    if response.status_code in (401, 403):
-                        raise GroqAuthenticationError(
-                            "Groq rejected the credentials or permissions."
-                        )
-                    if response.status_code == 429 or response.status_code >= 500:
-                        raise GroqUnavailableError(
-                            "Groq is unavailable or rate-limiting requests."
-                        )
-                    if response.status_code != 200:
-                        raise GroqResponseError(
-                            f"Unexpected Groq HTTP status: {response.status_code}."
-                        )
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > 262144:
-                            raise GroqResponseError("Groq response is too large.")
-        except (httpx.RequestError, TimeoutError):
-            raise GroqUnavailableError("Groq connection failed or timed out.") from None
-        try:
-            return json.loads(body)
-        except json.JSONDecodeError:
-            raise GroqResponseError("Invalid Groq agent response.") from None
+        return await self._client.complete(payload)
 
     async def respond(self, request: CustomerSupportRequest) -> CustomerSupportResult:
         if not isinstance(request, CustomerSupportRequest):
@@ -105,7 +51,9 @@ class CustomerSupportAgent:
                         "You are SentinelAI's financial customer support agent. "
                         "Use only supplied evidence. Never invent transactions, "
                         "statuses, amounts, refunds, or payment outcomes. "
-                        "Do not claim success unless the evidence supports it."
+                        "Do not claim success unless the evidence supports it. "
+                        "Always include a proposed_action; prefer none or respond "
+                        "unless a concrete investigation action is needed."
                     ),
                 },
                 {

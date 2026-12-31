@@ -8,24 +8,31 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from sentinelai.agents.schemas import (
-    CustomerSupportEvidence,
-    CustomerSupportRequest,
-    CustomerSupportResult,
-)
-from sentinelai.agents.support import (
-    CustomerSupportAgent,
+from sentinelai.agents.groq import (
     GroqAuthenticationError,
     GroqResponseError,
     GroqUnavailableError,
 )
+from sentinelai.agents.policy import enforce_agent_policy
+from sentinelai.agents.schemas import (
+    CustomerSupportEvidence,
+    CustomerSupportRequest,
+    CustomerSupportResult,
+    ProposedAction,
+    VerificationResult,
+)
+from sentinelai.agents.support import (
+    CustomerSupportAgent,
+)
 from sentinelai.agents.tools import (
     PaymentInvestigationTools,
+    PaymentStatusResult,
     TransactionListResult,
     TransactionSummary,
     TransactionToolInput,
     UnauthorizedTransactionAccess,
 )
+from sentinelai.agents.verification import SentinelAIVerifier
 from sentinelai.core.config import GroqSettings, load_groq_settings
 from sentinelai.integrations.pawapay.schemas import DepositFound
 from sentinelai.models import Transaction
@@ -81,6 +88,7 @@ def test_support_response_contract_preserves_evidence_only():
         draft_customer_response=(
             "Your payment is still pending. We are continuing to verify it."
         ),
+        proposed_action=ProposedAction(action="respond", transaction_id=None),
     )
     assert result.transaction_ids == [transaction_id]
     assert "customer" not in result.model_dump()
@@ -132,6 +140,10 @@ def test_agent_requests_structured_output_and_redacts_key():
                     "draft_customer_response": (
                         "We are continuing to verify the payment."
                     ),
+                    "proposed_action": {
+                        "action": "respond",
+                        "transaction_id": None,
+                    },
                 }
             ),
         )
@@ -339,6 +351,10 @@ def test_support_agent_dispatches_only_purpose_built_tools():
                     "draft_customer_response": (
                         "We are continuing to verify your payment."
                     ),
+                    "proposed_action": {
+                        "action": "respond",
+                        "transaction_id": None,
+                    },
                 }
             ),
         )
@@ -352,3 +368,218 @@ def test_support_agent_dispatches_only_purpose_built_tools():
     result = asyncio.run(run())
     assert result.intent == "transaction_status"
     assert calls == 3
+
+
+def verification_result(decision="approved"):
+    return VerificationResult(
+        decision=decision,
+        reason="The draft is supported by the evidence.",
+        feedback=[],
+        unsupported_claims=[],
+        risk_indicators=[],
+    )
+
+
+@pytest.mark.parametrize("action", ["refund", "payout", "create_dispute_case"])
+def test_policy_denies_unimplemented_or_financial_actions(action):
+    proposed_action = ProposedAction(action=action, transaction_id=None)
+    decision = enforce_agent_policy(
+        authenticated_customer_id=uuid4(),
+        transaction_owners={},
+        proposed_action=proposed_action,
+        verification=verification_result(),
+    )
+    assert decision.permitted is False
+
+
+def test_policy_requires_verification_approval():
+    decision = enforce_agent_policy(
+        authenticated_customer_id=uuid4(),
+        transaction_owners={},
+        proposed_action=ProposedAction(action="respond", transaction_id=None),
+        verification=verification_result("needs_correction"),
+    )
+    assert decision.permitted is False
+
+
+def test_policy_blocks_reported_unsupported_claims_even_if_model_approves():
+    verification = VerificationResult(
+        decision="approved",
+        reason="The model approved the draft.",
+        feedback=[],
+        unsupported_claims=["The agent claimed the refund was completed."],
+        risk_indicators=[],
+    )
+    decision = enforce_agent_policy(
+        authenticated_customer_id=uuid4(),
+        transaction_owners={},
+        proposed_action=ProposedAction(action="respond", transaction_id=None),
+        verification=verification,
+    )
+    assert decision.permitted is False
+
+
+def test_policy_checks_resource_owner_for_status_verification():
+    customer_id = uuid4()
+    transaction_id = uuid4()
+    action = ProposedAction(
+        action="verify_payment_status",
+        transaction_id=transaction_id,
+    )
+    authorized = enforce_agent_policy(
+        authenticated_customer_id=customer_id,
+        transaction_owners={transaction_id: customer_id},
+        proposed_action=action,
+        verification=verification_result(),
+    )
+    unauthorized = enforce_agent_policy(
+        authenticated_customer_id=customer_id,
+        transaction_owners={transaction_id: uuid4()},
+        proposed_action=action,
+        verification=verification_result(),
+    )
+    assert authorized.permitted is True
+    assert unauthorized.permitted is False
+
+
+def test_verifier_uses_fresh_authorized_evidence_and_reviews_response():
+    customer_id = uuid4()
+    transaction_id = uuid4()
+    transaction = TransactionSummary(
+        transaction_id=transaction_id,
+        provider_deposit_id=uuid4(),
+        amount=Decimal("250.50"),
+        currency="GHS",
+        state="PENDING",
+    )
+    tools = PaymentInvestigationTools(
+        MagicMock(),
+        customer_id=customer_id,
+        pawapay=MagicMock(),
+    )
+    tools.get_transaction_details = AsyncMock(return_value=transaction)
+    tools.verify_payment_status = AsyncMock(
+        return_value=PaymentStatusResult(
+            transaction_id=transaction_id,
+            lookup_status="FOUND",
+            provider_status="PROCESSING",
+            internal_state="PENDING",
+            amount_matches=True,
+            currency_matches=True,
+        )
+    )
+    support_result = CustomerSupportResult(
+        intent="transaction_status",
+        transaction_ids=[transaction_id],
+        missing_information=[],
+        findings=["The transaction is still pending."],
+        proposed_resolution="Continue status monitoring.",
+        draft_customer_response="Your payment remains pending.",
+        proposed_action=ProposedAction(
+            action="verify_payment_status",
+            transaction_id=transaction_id,
+        ),
+    )
+    observed_prompt = {}
+
+    def handler(request):
+        body = json.loads(request.content)
+        observed_prompt.update(json.loads(body["messages"][1]["content"]))
+        return httpx.Response(
+            200,
+            json=groq_envelope(
+                {
+                    "decision": "approved",
+                    "reason": "The response matches provider and internal records.",
+                    "feedback": [],
+                    "unsupported_claims": [],
+                    "risk_indicators": [],
+                }
+            ),
+        )
+
+    async def run():
+        async with SentinelAIVerifier(
+            settings(),
+            transport=httpx.MockTransport(handler),
+        ) as verifier:
+            return await verifier.verify(
+                customer_message="What happened to my payment?",
+                original_evidence=[
+                    CustomerSupportEvidence(
+                        source="internal",
+                        transaction_id=transaction_id,
+                        summary="Earlier internal state was SUBMITTED.",
+                    )
+                ],
+                support_result=support_result,
+                tools=tools,
+            )
+
+    result = asyncio.run(run())
+    assert result.decision == "approved"
+    assert len(observed_prompt["independently_retrieved_evidence"]) == 2
+    assert observed_prompt["original_evidence"][0]["summary"].endswith("SUBMITTED.")
+    tools.get_transaction_details.assert_awaited_once()
+    tools.verify_payment_status.assert_awaited_once()
+
+
+def test_verifier_forces_correction_for_unauthorized_transaction_reference():
+    transaction_id = uuid4()
+    tools = PaymentInvestigationTools(
+        MagicMock(),
+        customer_id=uuid4(),
+        pawapay=MagicMock(),
+    )
+    tools.get_transaction_details = AsyncMock(
+        side_effect=UnauthorizedTransactionAccess(
+            "Transaction is unavailable for this customer."
+        )
+    )
+    support_result = CustomerSupportResult(
+        intent="transaction_status",
+        transaction_ids=[transaction_id],
+        missing_information=[],
+        findings=["The payment completed."],
+        proposed_resolution="Confirm success.",
+        draft_customer_response="Your payment completed.",
+        proposed_action=ProposedAction(
+            action="verify_payment_status",
+            transaction_id=transaction_id,
+        ),
+    )
+    observed_prompt = {}
+
+    def handler(request):
+        observed_prompt.update(
+            json.loads(json.loads(request.content)["messages"][1]["content"])
+        )
+        return httpx.Response(
+            200,
+            json=groq_envelope(
+                {
+                    "decision": "approved",
+                    "reason": "Approved.",
+                    "feedback": [],
+                    "unsupported_claims": [],
+                    "risk_indicators": [],
+                }
+            ),
+        )
+
+    async def run():
+        async with SentinelAIVerifier(
+            settings(),
+            transport=httpx.MockTransport(handler),
+        ) as verifier:
+            return await verifier.verify(
+                customer_message="Check my payment.",
+                original_evidence=[],
+                support_result=support_result,
+                tools=tools,
+            )
+
+    result = asyncio.run(run())
+    assert result.decision == "needs_correction"
+    assert result.risk_indicators
+    assert observed_prompt["independently_retrieved_evidence"] == []
