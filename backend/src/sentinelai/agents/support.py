@@ -53,7 +53,9 @@ class CustomerSupportAgent:
                         "statuses, amounts, refunds, or payment outcomes. "
                         "Do not claim success unless the evidence supports it. "
                         "Always include a proposed_action; prefer none or respond "
-                        "unless a concrete investigation action is needed."
+                        "unless a concrete investigation action is needed. "
+                        "If revision_feedback is present, address it and avoid "
+                        "repeating unsupported claims."
                     ),
                 },
                 {
@@ -93,7 +95,8 @@ class CustomerSupportAgent:
         system_content = (
             "You are SentinelAI's financial customer support agent. "
             "Use only purpose-built tools and supplied evidence. Never invent "
-            "transactions, statuses, amounts, refunds, or payment outcomes."
+            "transactions, statuses, amounts, refunds, or payment outcomes. "
+            "Address any supplied revision_feedback."
         )
         messages = [
             {"role": "system", "content": system_content},

@@ -31,6 +31,7 @@ class CustomerSupportRequest(BaseModel):
 
     customer_message: str = Field(min_length=1, max_length=8000)
     evidence: list[CustomerSupportEvidence] = Field(default_factory=list, max_length=20)
+    revision_feedback: list[str] = Field(default_factory=list, max_length=20)
 
 
 class CustomerSupportResult(BaseModel):
