@@ -1,5 +1,23 @@
 """Initial persistence models."""
 
 from sentinelai.models.payment import PaymentEvent, Transaction, User
+from sentinelai.models.records import (
+    AgentRun,
+    AuditLog,
+    Conversation,
+    Dispute,
+    Message,
+    VerificationLog,
+)
 
-__all__ = ["PaymentEvent", "Transaction", "User"]
+__all__ = [
+    "AgentRun",
+    "AuditLog",
+    "Conversation",
+    "Dispute",
+    "Message",
+    "PaymentEvent",
+    "Transaction",
+    "User",
+    "VerificationLog",
+]

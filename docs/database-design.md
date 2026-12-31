@@ -55,6 +55,102 @@ The representation bound is not a payment-provider transaction limit.
 Index: `(transaction_id, received_at)`. Event-key construction and trusted callback
 ingestion remain pending. Merely inserting an event does not verify its authenticity.
 
+## Additive Phase 6 tables
+
+The following tables are added by migration `0002`. UUIDs are application-generated;
+timestamps use `timestamptz` with server-side `now()` defaults. No deletes cascade.
+
+### disputes
+
+| Column | Type | Null | Constraint / purpose |
+|---|---|---:|---|
+| id | uuid | no | Primary key |
+| customer_id | uuid | no | Foreign key to users; ownership boundary |
+| transaction_id | uuid | no | Composite foreign key to the same customer's transaction |
+| idempotency_key | uuid | no | Unique together with customer_id |
+| category | varchar(40) | no | `payment_missing`, `duplicate_payment`, `incorrect_amount`, `other` |
+| description | text | no | Customer-provided explanation; bounded to 4000 chars |
+| state | varchar(20) | no | `OPEN`, `UNDER_REVIEW`, `RESOLVED`, `CLOSED`, `NEEDS_REVIEW` |
+| created_at | timestamptz | no | Server timestamp |
+| updated_at | timestamptz | no | Server default; ORM updates on writes |
+| closed_at | timestamptz | yes | Set only when a dispute is closed |
+
+Unique constraints: `(customer_id, idempotency_key)`. Indexes: `(customer_id, created_at)`
+and `transaction_id`. The composite transaction foreign key prevents a dispute from
+claiming a different customer owns the referenced transaction.
+
+### conversations
+
+| Column | Type | Null | Constraint / purpose |
+|---|---|---:|---|
+| id | uuid | no | Primary key |
+| customer_id | uuid | no | Foreign key to users |
+| state | varchar(10) | no | `ACTIVE` or `CLOSED` |
+| created_at | timestamptz | no | Server timestamp |
+| updated_at | timestamptz | no | Server default; ORM updates on writes |
+
+Index: `(customer_id, updated_at)`.
+
+### messages
+
+| Column | Type | Null | Constraint / purpose |
+|---|---|---:|---|
+| id | uuid | no | Primary key |
+| conversation_id | uuid | no | Foreign key to conversations |
+| sequence_number | integer | no | Positive and unique within conversation |
+| role | varchar(16) | no | `customer`, `assistant`, or `verifier` |
+| content | text | no | Nonempty, at most 8000 chars; no tool payloads |
+| created_at | timestamptz | no | Server timestamp |
+
+Unique constraint: `(conversation_id, sequence_number)`. Index: `(conversation_id, created_at)`.
+
+### agent_runs
+
+| Column | Type | Null | Constraint / purpose |
+|---|---|---:|---|
+| id | uuid | no | Primary key |
+| conversation_id | uuid | no | Foreign key to conversations |
+| status | varchar(20) | no | `RUNNING`, `COMPLETED`, `FAILED`, `NEEDS_CORRECTION` |
+| model_name | varchar(128) | no | Model identifier, never credentials |
+| correction_count | integer | no | Nonnegative |
+| started_at | timestamptz | no | Server timestamp |
+| completed_at | timestamptz | yes | Null while running |
+| error_code | varchar(64) | yes | Safe internal error code; never raw provider text |
+
+Index: `(conversation_id, started_at)`.
+
+### verification_logs
+
+| Column | Type | Null | Constraint / purpose |
+|---|---|---:|---|
+| id | uuid | no | Primary key |
+| agent_run_id | uuid | no | Foreign key to agent_runs |
+| decision | varchar(20) | no | `approved`, `needs_correction`, or `rejected` |
+| reason | varchar(4000) | no | Verifier explanation |
+| feedback | json | no | Structured string list |
+| unsupported_claims | json | no | Structured string list |
+| risk_indicators | json | no | Structured string list |
+| created_at | timestamptz | no | Server timestamp |
+
+Index: `(agent_run_id, created_at)`.
+
+### audit_logs
+
+| Column | Type | Null | Constraint / purpose |
+|---|---|---:|---|
+| id | uuid | no | Primary key |
+| agent_run_id | uuid | yes | Foreign key to agent_runs |
+| actor_type | varchar(16) | no | `customer`, `administrator`, `agent`, or `system` |
+| actor_id | uuid | yes | Actor identifier; not a substitute for authorization |
+| action | varchar(64) | no | Operation name |
+| resource_type | varchar(32) | no | Resource category |
+| resource_id | uuid | yes | Resource identifier |
+| outcome | varchar(16) | no | `allowed`, `denied`, or `recorded` |
+| details | json | no | Minimal structured details; exclude raw messages/secrets |
+| created_at | timestamptz | no | Server timestamp |
+
+Indexes: `(agent_run_id, created_at)` and `(resource_type, resource_id)`.
+
 ## Ownership and transaction boundaries
 
 User -> transactions -> payment events are one-to-many foreign-key relationships.
@@ -95,5 +191,7 @@ are hidden in SQLAlchemy errors; never log raw database exceptions or URLs in AP
 Store no full provider callback payload, payer phone number, or card details here.
 No automatic deletion policy is invented. Retention, account deletion/anonymization,
 encryption at rest, and backups require a deployment policy before real customers.
-Disputes, conversations, agent runs, verification logs, and audit records will be added
-with their owning features. This foundation is not a production financial ledger.
+The new records do not create an automatic deletion policy or make this a production
+financial ledger. Message text and verifier notes may contain personal financial
+information; retention, access, encryption-at-rest and backup policy remain deployment
+decisions and must be established before real customer data is persisted.

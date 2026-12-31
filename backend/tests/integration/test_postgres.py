@@ -10,9 +10,30 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sentinelai.agents.schemas import VerificationResult
 from sentinelai.core.config import load_database_settings
 from sentinelai.db.session import create_engine, run_async
-from sentinelai.models import PaymentEvent, Transaction, User
+from sentinelai.models import (
+    AgentRun,
+    AuditLog,
+    Conversation,
+    Dispute,
+    Message,
+    PaymentEvent,
+    Transaction,
+    User,
+    VerificationLog,
+)
+from sentinelai.repositories.support_records import (
+    append_message,
+    close_conversation,
+    create_agent_run,
+    create_conversation,
+    create_dispute,
+    finish_agent_run,
+    record_audit_event,
+    record_verification,
+)
 from sentinelai.repositories.transactions import (
     create_transaction,
     get_owned_transaction,
@@ -191,5 +212,143 @@ def test_provider_id_is_unique_and_customer_foreign_key_enforced():
                     idempotency_key=uuid4(),
                     amount=Decimal("1"),
                 )
+
+    run_scenario(scenario)
+
+
+def test_support_records_round_trip_and_idempotency():
+    async def scenario(session, owner, other):
+        transaction = await create_transaction(
+            session,
+            customer_id=owner,
+            idempotency_key=uuid4(),
+            amount=Decimal("10.00"),
+        )
+        dispute_key = uuid4()
+        dispute = await create_dispute(
+            session,
+            customer_id=owner,
+            transaction_id=transaction.id,
+            idempotency_key=dispute_key,
+            category="payment_missing",
+            description="Synthetic integration fixture.",
+        )
+        duplicate = await create_dispute(
+            session,
+            customer_id=owner,
+            transaction_id=transaction.id,
+            idempotency_key=dispute_key,
+            category="payment_missing",
+            description="Synthetic integration fixture.",
+        )
+        assert dispute.id == duplicate.id
+
+        conversation = await create_conversation(session, customer_id=owner)
+        message = await append_message(
+            session,
+            customer_id=owner,
+            conversation_id=conversation.id,
+            sequence_number=1,
+            role="customer",
+            content="Synthetic integration message.",
+        )
+        run = await create_agent_run(
+            session,
+            customer_id=owner,
+            conversation_id=conversation.id,
+            model_name="synthetic-test-model",
+        )
+        verification = await record_verification(
+            session,
+            customer_id=owner,
+            agent_run_id=run.id,
+            result=VerificationResult(
+                decision="approved",
+                reason="Synthetic evidence is consistent.",
+                feedback=[],
+                unsupported_claims=[],
+                risk_indicators=[],
+            ),
+        )
+        audit = await record_audit_event(
+            session,
+            agent_run_id=run.id,
+            actor_type="agent",
+            actor_id=None,
+            action="response.verify",
+            resource_type="conversation",
+            resource_id=conversation.id,
+            outcome="recorded",
+            details={"fixture": "synthetic"},
+        )
+        dispute_id = dispute.id
+        conversation_id = conversation.id
+        message_id = message.id
+        run_id = run.id
+        verification_id = verification.id
+        audit_id = audit.id
+        assert message.role == "customer"
+        assert run.status == "RUNNING"
+        assert verification.decision == "approved"
+        assert audit.outcome == "recorded"
+
+        # A customer cannot append to another user's conversation.
+        assert (
+            await append_message(
+                session,
+                customer_id=other,
+                conversation_id=conversation.id,
+                sequence_number=2,
+                role="customer",
+                content="Must not be persisted.",
+            )
+            is None
+        )
+
+        session.expire_all()
+        assert await session.get(Dispute, dispute_id) is not None
+        assert await session.get(Conversation, conversation_id) is not None
+        assert await session.get(Message, message_id) is not None
+        assert await session.get(AgentRun, run_id) is not None
+        assert await session.get(VerificationLog, verification_id) is not None
+        assert await session.get(AuditLog, audit_id) is not None
+        completed_run = await finish_agent_run(
+            session,
+            customer_id=owner,
+            agent_run_id=run_id,
+            status="COMPLETED",
+        )
+        assert completed_run.status == "COMPLETED"
+        assert completed_run.completed_at is not None
+        closed = await close_conversation(
+            session,
+            customer_id=owner,
+            conversation_id=conversation_id,
+        )
+        assert closed.state == "CLOSED"
+
+    run_scenario(scenario)
+
+
+def test_database_rejects_dispute_for_another_customer_transaction():
+    async def scenario(session, owner, other):
+        transaction = await create_transaction(
+            session,
+            customer_id=owner,
+            idempotency_key=uuid4(),
+            amount=Decimal("10.00"),
+        )
+        with pytest.raises(IntegrityError):
+            async with session.begin_nested():
+                session.add(
+                    Dispute(
+                        customer_id=other,
+                        transaction_id=transaction.id,
+                        idempotency_key=uuid4(),
+                        category="payment_missing",
+                        description="Synthetic mismatched owner.",
+                    )
+                )
+                await session.flush()
 
     run_scenario(scenario)

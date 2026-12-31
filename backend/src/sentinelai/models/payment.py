@@ -40,6 +40,7 @@ class Transaction(Base):
         UniqueConstraint(
             "customer_id", "idempotency_key", name="uq_transaction_request"
         ),
+        UniqueConstraint("id", "customer_id", name="uq_transaction_id_customer"),
         CheckConstraint("amount > 0", name="ck_transaction_positive_amount"),
         CheckConstraint("currency = 'GHS'", name="ck_transaction_currency"),
         CheckConstraint(

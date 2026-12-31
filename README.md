@@ -42,10 +42,10 @@ for token creation, the local status probe, and the opt-in real connectivity tes
 - PostgreSQL for persistence.
 - A local callback endpoint exposed through ngrok during sandbox development.
 
-PawaPay deposit initiation/status lookup, the initial persistence foundation,
-customer-support Groq agent with authorized investigation tools, independent
-SentinelAI evidence verification, and deterministic action policy are implemented.
-Signed callbacks, FastAPI authentication/endpoints, dispute-case execution, and
-LangGraph orchestration remain pending. The policy layer is not a substitute for
-authorization checks at future execution endpoints. Real customer information must
-not be used in the free-tier voice prototype.
+PawaPay deposit initiation/status lookup, LangGraph orchestration, customer-support
+and independent verification agents, deterministic action policy, and PostgreSQL
+persistence for disputes, conversations, agent runs, verification, and audit records
+are implemented. FastAPI authentication/endpoints, signed callbacks, voice, backend
+acceptance, and deployment remain pending. The policy layer is not a substitute for
+authorization checks at execution endpoints. Real customer information must not be
+used in the free-tier voice prototype.
