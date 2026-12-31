@@ -42,7 +42,8 @@ for token creation, the local status probe, and the opt-in real connectivity tes
 - PostgreSQL for persistence.
 - A local callback endpoint exposed through ngrok during sandbox development.
 
-PawaPay deposit initiation/status lookup and the initial persistence foundation are
-implemented. Signed callback verification and an authenticated callback receiver
-remain pending. Real customer information must not be used in the free-tier voice
-prototype.
+PawaPay deposit initiation/status lookup, the initial persistence foundation, and
+the typed customer-support Groq response contract are implemented. Signed
+callback verification, transaction tool calling, verification, and LangGraph
+orchestration remain pending. Real customer information must not be used in the
+free-tier voice prototype.

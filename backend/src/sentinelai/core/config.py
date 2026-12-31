@@ -62,3 +62,37 @@ class DatabaseSettings(BaseSettings):
 
 def load_database_settings(env_file: Path | None = None) -> DatabaseSettings:
     return DatabaseSettings(_env_file=env_file, _env_file_encoding="utf-8")
+
+
+class GroqSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+
+    groq_api_key: SecretStr = Field(repr=False)
+    groq_base_url: Literal["https://api.groq.com/openai/v1"] = (
+        "https://api.groq.com/openai/v1"
+    )
+    groq_model: str = Field(default="openai/gpt-oss-20b")
+    groq_timeout_seconds: float = Field(default=30, gt=0, le=60, allow_inf_nan=False)
+
+    @field_validator("groq_api_key")
+    @classmethod
+    def validate_api_key(cls, key: SecretStr) -> SecretStr:
+        value = key.get_secret_value()
+        if not value or not value.isascii() or any(c.isspace() for c in value):
+            raise ValueError("GROQ_API_KEY must be a nonempty API key.")
+        return key
+
+    @field_validator("groq_model")
+    @classmethod
+    def validate_model(cls, model: str) -> str:
+        if not model or model != model.strip() or not model.isascii():
+            raise ValueError("GROQ_MODEL must be a canonical ASCII model identifier.")
+        if len(model) > 128:
+            raise ValueError("GROQ_MODEL is too long.")
+        return model
+
+
+def load_groq_settings(env_file: Path | None = None) -> GroqSettings:
+    return GroqSettings(_env_file=env_file, _env_file_encoding="utf-8")
