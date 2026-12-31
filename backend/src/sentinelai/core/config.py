@@ -32,3 +32,33 @@ class PawaPaySettings(BaseSettings):
 def load_pawapay_settings(env_file: Path | None = None) -> PawaPaySettings:
     """Load an explicitly selected dotenv file, with environment taking precedence."""
     return PawaPaySettings(_env_file=env_file, _env_file_encoding="utf-8")
+
+
+class DatabaseSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+    database_url: SecretStr = Field(repr=False)
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: SecretStr) -> SecretStr:
+        from sqlalchemy.engine import make_url
+        from sqlalchemy.exc import ArgumentError
+
+        try:
+            url = make_url(value.get_secret_value())
+            if (
+                url.drivername not in ("postgresql", "postgres", "postgresql+psycopg")
+                or not url.host
+                or not url.database
+                or not url.username
+            ):
+                raise ValueError("Invalid PostgreSQL configuration.")
+        except (ArgumentError, ValueError):
+            raise ValueError("DATABASE_URL must be a valid PostgreSQL URL.") from None
+        return value
+
+
+def load_database_settings(env_file: Path | None = None) -> DatabaseSettings:
+    return DatabaseSettings(_env_file=env_file, _env_file_encoding="utf-8")

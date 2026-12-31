@@ -7,14 +7,20 @@ import pytest
 from pydantic import ValidationError
 
 from sentinelai.core.config import PawaPaySettings, load_pawapay_settings
-from sentinelai.integrations.pawapay.__main__ import probe
+from sentinelai.integrations.pawapay.__main__ import initiate, probe
 from sentinelai.integrations.pawapay.client import (
     PawaPayAuthenticationError,
     PawaPayClient,
     PawaPayResponseError,
     PawaPayUnavailableError,
 )
-from sentinelai.integrations.pawapay.schemas import DepositFound, DepositNotFound
+from sentinelai.integrations.pawapay.schemas import (
+    DEPOSIT_CALLBACK_ADAPTER,
+    DepositCallback,
+    DepositFound,
+    DepositInitiation,
+    DepositNotFound,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -48,6 +54,124 @@ def found_payload(deposit_id):
             "payer": {"accountDetails": {"phoneNumber": "synthetic-test-only"}},
         },
     }
+
+
+def test_initiate_deposit_contract_and_accepted_response():
+    deposit_id = uuid4()
+
+    def handler(request):
+        assert request.method == "POST"
+        assert str(request.url) == "https://api.sandbox.pawapay.io/v2/deposits"
+        assert request.headers["Authorization"] == "Bearer test-token"
+        assert request.headers["Content-Type"] == "application/json"
+        assert request.content == (
+            b'{"depositId":"' + str(deposit_id).encode() + b'",'
+            b'"amount":"250.50","currency":"GHS","payer":'
+            b'{"type":"MMO","accountDetails":{"provider":"MTN_MOMO_GHA",'
+            b'"phoneNumber":"233123456789"}}}'
+        )
+        return httpx.Response(
+            200,
+            json={
+                "depositId": str(deposit_id),
+                "status": "ACCEPTED",
+            },
+        )
+
+    async def run():
+        async with PawaPayClient(
+            settings(), transport=httpx.MockTransport(handler)
+        ) as client:
+            return await client.initiate_deposit(
+                deposit_id=deposit_id,
+                amount=Decimal("250.5000"),
+                currency="GHS",
+                provider="MTN_MOMO_GHA",
+                phone_number="233123456789",
+            )
+
+    result = asyncio.run(run())
+    assert isinstance(result, DepositInitiation)
+    assert result.status == "ACCEPTED"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"depositId": "not-a-uuid", "status": "ACCEPTED"},
+        {"depositId": str(uuid4()), "status": "UNKNOWN"},
+        {"depositId": str(uuid4()), "status": "ACCEPTED", "failureReason": 1},
+    ],
+)
+def test_invalid_initiation_responses_are_rejected(payload):
+    async def run():
+        async with PawaPayClient(
+            settings(),
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload)),
+        ) as client:
+            return await client.initiate_deposit(
+                deposit_id=uuid4(),
+                amount=Decimal("1.00"),
+                currency="GHS",
+                provider="MTN_MOMO_GHA",
+                phone_number="233123456789",
+            )
+
+    with pytest.raises(PawaPayResponseError):
+        asyncio.run(run())
+
+
+def test_initiation_mismatched_deposit_id_is_rejected():
+    requested_id = uuid4()
+    returned_id = uuid4()
+
+    async def run():
+        async with PawaPayClient(
+            settings(),
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(
+                    200,
+                    json={
+                        "depositId": str(returned_id),
+                        "status": "ACCEPTED",
+                    },
+                )
+            ),
+        ) as client:
+            return await client.initiate_deposit(
+                deposit_id=requested_id,
+                amount=Decimal("1.00"),
+                currency="GHS",
+                provider="MTN_MOMO_GHA",
+                phone_number="233123456789",
+            )
+
+    with pytest.raises(PawaPayResponseError, match="different deposit"):
+        asyncio.run(run())
+
+
+def test_callback_projection_drops_payer_and_metadata():
+    deposit_id = uuid4()
+    result = DEPOSIT_CALLBACK_ADAPTER.validate_python(
+        {
+            "depositId": str(deposit_id),
+            "status": "COMPLETED",
+            "amount": "250.50",
+            "currency": "GHS",
+            "payer": {
+                "accountDetails": {
+                    "phoneNumber": "233123456789",
+                }
+            },
+            "metadata": {"customerId": "sensitive@example.invalid"},
+        }
+    )
+    assert isinstance(result, DepositCallback)
+    assert result.deposit_id == deposit_id
+    assert result.status == "COMPLETED"
+    assert "payer" not in result.model_dump()
+    assert "metadata" not in result.model_dump()
 
 
 def test_request_contract_and_minimal_response():
@@ -263,3 +387,35 @@ def test_probe_provider_error_returns_nonzero(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(PawaPayClient, "get_deposit", get_deposit)
     assert asyncio.run(probe(env_file, None)) == 1
     assert "probe-test-token" not in capsys.readouterr().out
+
+
+def test_initiate_cli_reports_only_safe_status(tmp_path, monkeypatch, capsys):
+    env_file = tmp_path / ".env"
+    env_file.write_text("PAWAPAY_API_TOKEN=initiate-test-token\n")
+    calls = []
+
+    async def initiate_deposit(self, **kwargs):
+        calls.append(kwargs)
+        return DepositInitiation(
+            depositId=uuid4(),
+            status="ACCEPTED",
+        )
+
+    monkeypatch.setattr(PawaPayClient, "initiate_deposit", initiate_deposit)
+    deposit_id = uuid4()
+    assert (
+        asyncio.run(
+            initiate(
+                env_file,
+                deposit_id=deposit_id,
+                amount=Decimal("1.00"),
+                provider="MTN_MOMO_GHA",
+                phone_number="233593456789",
+            )
+        )
+        == 0
+    )
+    output = capsys.readouterr().out
+    assert "Initiation result: ACCEPTED" in output
+    assert "initiate-test-token" not in output
+    assert calls[0]["deposit_id"] == deposit_id

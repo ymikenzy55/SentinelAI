@@ -1,8 +1,11 @@
 # SentinelAI
 
 Financial customer support, transaction investigation, and AI verification.
-Development is incremental. Deterministic amount/currency validation and a read-only
-PawaPay sandbox deposit-status client are implemented so far.
+Development is incremental. Deterministic amount/currency validation, PawaPay
+sandbox deposit initiation/status lookup, and an initial PostgreSQL foundation are
+implemented so far.
+An initial PostgreSQL schema, migration, and ownership-filtered transaction repository
+are also available; see [database setup and design](docs/database-design.md).
 
 ## Current rules
 
@@ -39,6 +42,7 @@ for token creation, the local status probe, and the opt-in real connectivity tes
 - PostgreSQL for persistence.
 - A local callback endpoint exposed through ngrok during sandbox development.
 
-Only read-only PawaPay status lookup is implemented. Other integrations, payment
-initiation, persistence, and signed callbacks remain pending. Real customer
-information must not be used in the free-tier voice prototype.
+PawaPay deposit initiation/status lookup and the initial persistence foundation are
+implemented. Signed callback verification and an authenticated callback receiver
+remain pending. Real customer information must not be used in the free-tier voice
+prototype.

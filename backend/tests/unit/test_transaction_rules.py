@@ -4,8 +4,10 @@ import pytest
 
 from sentinelai.domain.transaction_rules import (
     amounts_match,
+    map_provider_status_to_internal_state,
     validate_amount,
     validate_currency,
+    validate_state_transition,
 )
 
 
@@ -78,3 +80,34 @@ def test_decimal_context_does_not_round_away_invalid_precision():
         assert validate_amount(Decimal("12345678901234567890.12"))
         with pytest.raises(ValueError, match="two decimal places"):
             validate_amount(Decimal("12345678901234567890.123"))
+
+
+@pytest.mark.parametrize(
+    "provider_status,internal_state",
+    [
+        ("ACCEPTED", "PENDING"),
+        ("SUBMITTED", "PENDING"),
+        ("PROCESSING", "PENDING"),
+        ("COMPLETED", "COMPLETED"),
+        ("FAILED", "FAILED"),
+        ("REJECTED", "FAILED"),
+        ("IN_RECONCILIATION", "NEEDS_REVIEW"),
+        ("FUTURE_STATUS", "NEEDS_REVIEW"),
+    ],
+)
+def test_provider_status_mapping_is_explicit(provider_status, internal_state):
+    assert map_provider_status_to_internal_state(provider_status) == internal_state
+
+
+@pytest.mark.parametrize(
+    "provider_status", ["", "completed", "COM PLETED", "COMPLETED\n"]
+)
+def test_provider_status_requires_canonical_ascii(provider_status):
+    with pytest.raises((TypeError, ValueError)):
+        map_provider_status_to_internal_state(provider_status)
+
+
+def test_terminal_state_cannot_be_overwritten():
+    assert validate_state_transition("COMPLETED", "COMPLETED") == "COMPLETED"
+    with pytest.raises(ValueError, match="Terminal"):
+        validate_state_transition("COMPLETED", "FAILED")

@@ -1,7 +1,8 @@
-# PawaPay sandbox: Phase 2a
+# PawaPay sandbox: Phase 2
 
-This increment implements read-only deposit lookup. It does not initiate payments,
-receive callbacks, enforce customer ownership, or persist transaction records.
+This increment implements typed deposit initiation and read-only deposit lookup.
+It does not receive callbacks, enforce customer ownership, or persist transaction
+records.
 The CLI is for the merchant developer, not for customers or AI agents.
 
 ## Obtain a sandbox token
@@ -54,6 +55,18 @@ read timeouts. HTTP 429 and 5xx responses are reported as temporarily unavailabl
 Redirects are rejected. HTTP 404 is an unexpected response, not the documented
 HTTP 200 `NOT_FOUND` envelope. Returned deposit IDs must match the requested ID.
 
+An operator-only sandbox deposit may also be initiated:
+
+```powershell
+uv run python -m sentinelai.integrations.pawapay --env-file ../.env --initiate --amount 1.00 --provider MTN_MOMO_GHA --phone-number 233593456789
+```
+
+This is a sandbox-only synthetic command. It generates a UUIDv4 deposit ID,
+submits exactly 1.00 GHS, and prints only the provider initiation status.
+Customers and AI agents must not call this CLI directly. Application services must
+persist the transaction before the provider request and map provider outcomes
+through the internal state rules.
+
 ## Tests
 
 Ordinary tests use synthetic fixtures and HTTPX MockTransport, never live requests:
@@ -73,10 +86,12 @@ Remove-Item Env:SENTINELAI_RUN_SANDBOX
 ## Callback follow-up
 
 The ngrok account will be used when a verified callback receiver is implemented.
-No callback receiver is included in this increment. Before enabling callbacks,
-implement signature verification, durable event storage, idempotency, and authorized
-transaction mapping. Then register the actual ngrok HTTPS address and enable signed
-callbacks. A callback must not be acknowledged as processed before durable handling.
+No callback receiver or signature verification is included in this increment.
+Before enabling callbacks, implement RFC 9421 signature verification, timestamp
+checks, replay protection, durable event storage, idempotency, and authorized
+transaction mapping. Then register the actual ngrok HTTPS address and enable
+signed callbacks. A callback must not be acknowledged as processed before durable
+handling.
 
 ## Official references
 

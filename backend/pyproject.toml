@@ -8,9 +8,12 @@ version = "0.1.0"
 description = "Financial customer support and transaction verification"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.14,<2",
     "httpx>=0.28,<1",
+    "psycopg[binary]>=3.2,<4",
     "pydantic>=2,<3",
     "pydantic-settings>=2,<3",
+    "sqlalchemy[asyncio]>=2,<3",
 ]
 
 [tool.hatch.build.targets.wheel]
