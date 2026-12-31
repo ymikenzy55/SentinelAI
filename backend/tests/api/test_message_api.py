@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-import sentinelai.api.v1.support as support_routes
+import sentinelai.services.support as support_service
 from sentinelai.agents.policy import PolicyDecision
 from sentinelai.agents.schemas import (
     CustomerSupportResult,
@@ -49,7 +49,7 @@ def test_message_endpoint_persists_workflow_and_only_returns_approved_draft(
     customer_id, conversation_id = asyncio.run(seed())
     api.client.app.state.pawapay_client = object()
     monkeypatch.setattr(
-        support_routes,
+        support_service,
         "load_groq_settings",
         lambda: GroqSettings(groq_api_key="synthetic-test-api-key"),
     )
@@ -87,7 +87,7 @@ def test_message_endpoint_persists_workflow_and_only_returns_approved_draft(
             }
 
     monkeypatch.setattr(
-        support_routes,
+        support_service,
         "build_support_workflow",
         lambda **_: FakeWorkflow(),
     )

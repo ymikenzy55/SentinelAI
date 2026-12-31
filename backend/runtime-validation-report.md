@@ -7,11 +7,11 @@
 | Step | Status | Exit Code | Details |
 |---|---|---:|---|
 | Startup | PASS | 0 | FastAPI TestClient started the app; `/health` returned 200 and an unauthenticated protected route returned 401. |
-| Integration tests | PASS | 0 | `uv run pytest -q`: 184 passed, 11 skipped. SQLite-backed API tests and offline tests passed. |
-| API flow tests | PASS | 0 | 17 API tests cover registration/login, ownership, payments, signed callback verification, refund reconciliation, and rate limiting. Provider calls were mocked. |
+| Integration tests | PASS | 0 | `uv run pytest -q`: 196 passed, 11 skipped. SQLite-backed API tests and offline tests passed. |
+| API flow tests | PASS | 0 | REST and authenticated voice flows cover ownership, support workflow invocation, WebSocket cleanup, and response validation. External provider calls were mocked. |
 | Migration generation | PASS | 0 | Offline Alembic SQL generation reached revision `0003` and included refund, refund-event, and rate-limit tables. |
 
-**Overall**: NEEDS_SIGNOFF — code-level Phase 7 fixes are implemented; live PostgreSQL and PawaPay verification remain outstanding.
+**Overall**: NEEDS_SIGNOFF — Phases 7–9 code and offline checks pass; live PostgreSQL and provider verification remain outstanding.
 
 ## Environment and capability decisions
 
@@ -27,10 +27,12 @@ used, and no database migration was applied.
 
 ## Test evidence
 
-- `uv run pytest -q` — exit code 0; 184 passed, 11 skipped.
+- `uv run pytest -q` — exit code 0; 196 passed, 11 skipped.
 - `uv run ruff check --no-cache src tests migrations` — passed.
 - `uv run ruff format --check --no-cache src tests migrations` — passed.
 - `uv sync --locked --check` — passed.
+- `uv run python -m sentinelai.voice.prototype --help` — passed; no API key or provider connection used.
+- Gemini Live SDK adapter and session configuration were exercised with synthetic inputs and a fake transport; no live Gemini API request was made.
 - Offline Alembic upgrade SQL generation — passed through revision `0003`; no configured
   database was contacted or migrated.
 - API tests use per-test temporary SQLite files and synthetic user/transaction IDs.
@@ -55,7 +57,27 @@ provider behavior therefore remain unverified in this run.
 - Callback ingress still requires the configured PawaPay source IP and exact HTTPS
   callback URLs; signed callbacks must be enabled in the sandbox dashboard.
 - The database fallback does not verify PostgreSQL-specific runtime behavior.
-- Live Groq, PawaPay, and PostgreSQL integrations were not run.
+- Live Gemini, Groq, PawaPay, and PostgreSQL integrations were not run.
+
+## Phases 8 and 9 implementation
+
+- The standalone Gemini Live prototype uses `google-genai` with the documented
+  `v1beta` Live API. It accepts synthetic text or a bounded 16 kHz mono PCM WAV,
+  streams audio input, and writes 24 kHz mono output. Its maximum session duration
+  is configurable up to ten minutes; the default is five minutes.
+- The authenticated voice WebSocket requires a bearer token and an active
+  customer-owned conversation. It rechecks token/user validity during the session,
+  applies database-backed session and shared support-message rate limits, and
+  forwards only the authenticated user's request to the existing verified LangGraph
+  support service.
+- Support transcripts use the existing persisted conversation messages. Audio is
+  transient. Model-generated audio is withheld unless its transcription matches the
+  exact verified response; the verified text is sent independently.
+- API tests use synthetic users, audio, and fake Gemini/PawaPay transports. They
+  cover authentication, ownership denial, token revalidation, tool invocation,
+  transcript/audio mismatch, malformed PCM, and disconnect cleanup.
+- A real Gemini API key and network session were not used. Do not send real customer
+  data through free-tier prototype credentials.
 
 ## Verdict
 
@@ -67,7 +89,7 @@ environment:
   infra-tier: FALLBACK(embedded/in-memory) — Docker CLI unavailable; SQLite used for API tests
   browser-tier: NOT_REQUIRED — API-only service
 startup: PASS — Uvicorn smoke harness, /health returned 200
-integration: PASS — exit_code: 0, passed: 184, failed: 0, skipped: 11; SQLite/offline scope; PostgreSQL and provider integrations unverified
-e2e: PASS — exit_code: 0; 17 API flow tests, provider calls mocked, no browser UI
-overall: NEEDS_SIGNOFF — Phase 7 fixes implemented; PostgreSQL/provider setup and deployment verification remain outstanding
+integration: PASS — exit_code: 0, passed: 196, failed: 0, skipped: 11; SQLite/offline scope; PostgreSQL and provider integrations unverified
+e2e: PASS — exit_code: 0; framework-native API flows tested; browser E2E is not applicable to this API-only service
+overall: NEEDS_SIGNOFF — Phases 7–9 code-level checks pass; PostgreSQL/provider setup and deployment verification remain outstanding
 ```

@@ -1,9 +1,10 @@
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, WebSocket, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -94,7 +95,10 @@ async def require_administrator(
     return user
 
 
-async def get_pawapay_client(request: Request) -> AsyncIterator[PawaPayClient]:
+@asynccontextmanager
+async def pawapay_client_context(
+    request: Request | WebSocket,
+) -> AsyncIterator[PawaPayClient]:
     configured_client = request.app.state.pawapay_client
     if configured_client is not None:
         yield configured_client
@@ -109,4 +113,9 @@ async def get_pawapay_client(request: Request) -> AsyncIterator[PawaPayClient]:
         ) from None
 
     async with PawaPayClient(settings) as client:
+        yield client
+
+
+async def get_pawapay_client(request: Request) -> AsyncIterator[PawaPayClient]:
+    async with pawapay_client_context(request) as client:
         yield client

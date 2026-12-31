@@ -13,6 +13,7 @@ from sentinelai.api.dependencies import get_session
 from sentinelai.api.v1 import router as api_router
 from sentinelai.core.config import (
     AuthSettings,
+    GeminiLiveSettings,
     PawaPayCallbackSettings,
     load_auth_settings,
     load_database_settings,
@@ -23,6 +24,7 @@ from sentinelai.integrations.pawapay.callback_signatures import (
     PawaPayCallbackVerifier,
 )
 from sentinelai.integrations.pawapay.client import PawaPayClient
+from sentinelai.voice.live import GeminiLiveProvider
 
 
 def create_app(
@@ -32,6 +34,8 @@ def create_app(
     pawapay_client: PawaPayClient | None = None,
     pawapay_callback_settings: PawaPayCallbackSettings | None = None,
     pawapay_callback_verifier: PawaPayCallbackVerifier | None = None,
+    gemini_live_settings: GeminiLiveSettings | None = None,
+    gemini_live_provider: GeminiLiveProvider | None = None,
 ) -> FastAPI:
     settings = auth_settings or load_auth_settings()
     engine = None
@@ -57,6 +61,8 @@ def create_app(
     app.state.pawapay_callback_verifier = (
         pawapay_callback_verifier or PawaPayCallbackVerifier()
     )
+    app.state.gemini_live_settings = gemini_live_settings
+    app.state.gemini_live_provider = gemini_live_provider
 
     if settings.cors_origins:
         app.add_middleware(

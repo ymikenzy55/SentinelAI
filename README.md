@@ -39,8 +39,9 @@ for token creation, the local status probe, and the opt-in real connectivity tes
 - PawaPay sandbox is used for payment initiation and investigation.
 - Groq powers the support and verification agents; the API message route requires
   valid credentials.
-- Gemini Live API is selected for the future voice prototype, subject to available
-  quotas.
+- Gemini Live provides an opt-in standalone voice prototype and an authenticated
+  server-side voice session. Set `GEMINI_API_KEY` only when using voice; the API
+  key is never sent to clients.
 - PostgreSQL is the application database; migrations are explicit and are not run
   automatically at startup.
 - During sandbox development, the deposit callback may be exposed through a
@@ -48,9 +49,11 @@ for token creation, the local status probe, and the opt-in real connectivity tes
 
 PawaPay deposit initiation/status lookup, LangGraph orchestration, customer-support
 and independent verification agents, deterministic action policy, PostgreSQL
-persistence, and core FastAPI authentication/endpoints are implemented. Deposit
-callbacks are restricted to PawaPay's documented sandbox source IP and validated
-against stored transaction data. Refund callback processing, rate limiting, voice,
-backend acceptance, and deployment remain pending. The policy layer is not a
-substitute for authorization checks at execution endpoints. Real customer information
-must not be used in the free-tier voice prototype.
+persistence, and authenticated FastAPI endpoints are implemented. Deposit and refund
+callbacks are verified and reconciled; database-backed rate limits protect costly
+operations. Voice sessions require an owned active conversation and invoke the same
+verified LangGraph support workflow as text messages. Voice input/output is transient;
+the support transcript is persisted as conversation messages. Use synthetic data for
+the standalone prototype, and do not send real customer information to the free-tier
+voice model. PostgreSQL/provider live verification and deployment remain outstanding;
+migrations are never applied automatically.

@@ -5,7 +5,7 @@ import ipaddress
 import logging
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, WebSocket, status
 
 from sentinelai.api.dependencies import get_auth_settings, get_current_user
 from sentinelai.core.config import AuthSettings
@@ -18,6 +18,21 @@ from sentinelai.repositories.rate_limits import (
 logger = logging.getLogger(__name__)
 
 
+async def consume_scoped_rate_limit(
+    request: Request | WebSocket,
+    *,
+    scope: str,
+    principal: str,
+    limit: int,
+) -> bool:
+    key = hashlib.sha256(f"{scope}:{principal}".encode()).hexdigest()
+    return await consume_rate_limit(
+        request.app.state.session_factory,
+        key=key,
+        limit=limit,
+    )
+
+
 async def _enforce(
     request: Request,
     *,
@@ -25,11 +40,11 @@ async def _enforce(
     principal: str,
     limit: int,
 ) -> None:
-    key = hashlib.sha256(f"{scope}:{principal}".encode()).hexdigest()
     try:
-        allowed = await consume_rate_limit(
-            request.app.state.session_factory,
-            key=key,
+        allowed = await consume_scoped_rate_limit(
+            request,
+            scope=scope,
+            principal=principal,
             limit=limit,
         )
     except RateLimitStorageUnavailable:

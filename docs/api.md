@@ -36,6 +36,7 @@ All application endpoints are under `/api/v1` except `/health`.
 | `GET /conversations` | Customer | Lists only owned conversations. |
 | `GET /conversations/{conversation_id}` | Customer | Reads an owned conversation and its messages. |
 | `POST /conversations/{conversation_id}/messages` | Customer | Runs the verified LangGraph workflow; requires Groq and PawaPay configuration. |
+| `WS /conversations/{conversation_id}/voice` | Customer bearer token | Streams audio/text through Gemini Live and the same verified support workflow; requires `GEMINI_API_KEY`. |
 | `GET /disputes` | Customer | Lists only owned disputes. |
 | `GET /disputes/{dispute_id}` | Customer | Returns 404 for missing or unowned disputes. |
 | `POST /webhooks/pawapay/deposits` | PawaPay signed callback | Verifies the raw-body digest and RFC 9421 signature, then validates payload and stored amount/currency. |
@@ -87,3 +88,45 @@ messages per principal per minute; `AUTH_REQUESTS_PER_MINUTE`,
 the rate-limit store is unavailable, these operations fail closed. Apply migration
 `0003` before deploying these changes. The API has not been deployed or exposed
 publicly.
+
+## Gemini Live voice sessions
+
+The standalone synthetic-data prototype is opt-in:
+
+```powershell
+Set-Location backend
+$env:GEMINI_API_KEY = "<development key>"
+uv run python -m sentinelai.voice.prototype --text "Synthetic voice test."
+```
+
+It writes the model's 24 kHz mono PCM response to `gemini-live-response.wav`. To send
+audio instead, provide an uncompressed, mono, 16-bit PCM WAV file sampled at 16 kHz:
+
+```powershell
+uv run python -m sentinelai.voice.prototype --input-wav .\synthetic-input.wav
+```
+
+Use synthetic prompts and recordings only. This prototype does not connect to a
+customer account or persist its audio. Gemini Live uses the server-side `GEMINI_API_KEY`
+and the `v1beta` Live API; credentials are not sent to WebSocket clients.
+
+For an authenticated session, first create a conversation with
+`POST /api/v1/conversations`, then connect to
+`/api/v1/conversations/{conversation_id}/voice` with an `Authorization: Bearer`
+header. The session accepts raw binary PCM frames (16 kHz, mono, signed 16-bit
+little-endian), `{"type":"audio_end"}`, `{"type":"text","text":"..."}`, and
+`{"type":"end"}`. Server messages include the exact verified `assistant_text`,
+transcripts, and base64-encoded 24 kHz PCM audio. Audio is released only when its
+transcription matches the verified support response; otherwise the client receives
+`audio_unavailable` and the verified text remains available. Audio is not stored.
+When enabled, input audio and transcripts are sent to Gemini Live. Use synthetic
+data or test accounts until the provider's data-handling terms are approved for the
+intended information; never use real customer data with free-tier prototype
+credentials.
+Only the customer’s active conversation is accepted. Each tool call revalidates the
+bearer token, consumes the shared support-message rate limit, and executes the same
+ownership-scoped LangGraph workflow used by the text endpoint. Sessions are capped
+at five minutes by default (`GEMINI_LIVE_MAX_SESSION_SECONDS`, maximum ten minutes);
+new sessions are limited to two per customer per minute
+(`VOICE_SESSIONS_PER_MINUTE`). If an `Origin` header is supplied, it must exactly
+match an entry in `CORS_ORIGINS`.
