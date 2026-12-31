@@ -1,8 +1,8 @@
 # SentinelAI
 
 Financial customer support, transaction investigation, and AI verification.
-Development is incremental; only deterministic amount and currency validation
-is implemented so far.
+Development is incremental. Deterministic amount/currency validation and a read-only
+PawaPay sandbox deposit-status client are implemented so far.
 
 ## Current rules
 
@@ -26,9 +26,10 @@ uv run ruff format --check .
 uv run pytest
 ```
 
-No API keys or database connection are needed for this component or its tests.
-The root `.env` is ignored by Git and is not loaded by the domain code.
-Centralized configuration will be added when an integration needs it.
+No API keys or database connection are needed for ordinary tests. The root `.env`
+is ignored by Git and is not loaded by domain code. PawaPay settings load only when
+the integration is explicitly initialized. See [sandbox setup](docs/pawapay-sandbox.md)
+for token creation, the local status probe, and the opt-in real connectivity test.
 
 ## Planned integrations
 
@@ -38,5 +39,6 @@ Centralized configuration will be added when an integration needs it.
 - PostgreSQL for persistence.
 - A local callback endpoint exposed through ngrok during sandbox development.
 
-These integrations are not implemented or verified yet. Real customer information
-must not be used in the free-tier voice prototype.
+Only read-only PawaPay status lookup is implemented. Other integrations, payment
+initiation, persistence, and signed callbacks remain pending. Real customer
+information must not be used in the free-tier voice prototype.
