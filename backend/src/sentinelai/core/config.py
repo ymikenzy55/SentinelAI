@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -96,3 +97,44 @@ class GroqSettings(BaseSettings):
 
 def load_groq_settings(env_file: Path | None = None) -> GroqSettings:
     return GroqSettings(_env_file=env_file, _env_file_encoding="utf-8")
+
+
+class AuthSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        extra="ignore", frozen=True, hide_input_in_errors=True
+    )
+
+    auth_secret_key: SecretStr = Field(repr=False)
+    access_token_minutes: int = Field(default=15, ge=1, le=60)
+    cors_origins: list[str] = Field(default_factory=list)
+
+    @field_validator("auth_secret_key")
+    @classmethod
+    def validate_auth_secret_key(cls, secret: SecretStr) -> SecretStr:
+        value = secret.get_secret_value()
+        if not value.isascii() or len(value.encode("utf-8")) < 32:
+            raise ValueError("AUTH_SECRET_KEY must contain at least 32 ASCII bytes.")
+        return secret
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, origins: list[str]) -> list[str]:
+        for origin in origins:
+            parsed = urlsplit(origin)
+            if (
+                origin == "*"
+                or origin != origin.strip()
+                or parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
+            ):
+                raise ValueError("CORS_ORIGINS must contain explicit HTTP origins.")
+        return origins
+
+
+def load_auth_settings(env_file: Path | None = None) -> AuthSettings:
+    return AuthSettings(_env_file=env_file, _env_file_encoding="utf-8")

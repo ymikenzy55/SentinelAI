@@ -1,11 +1,11 @@
 # SentinelAI
 
 Financial customer support, transaction investigation, and AI verification.
-Development is incremental. Deterministic amount/currency validation, PawaPay
-sandbox deposit initiation/status lookup, and an initial PostgreSQL foundation are
-implemented so far.
-An initial PostgreSQL schema, migration, and ownership-filtered transaction repository
-are also available; see [database setup and design](docs/database-design.md).
+The backend now includes deterministic payment rules, PawaPay sandbox integration,
+Groq support and verification agents, a LangGraph workflow, PostgreSQL persistence,
+and a versioned FastAPI service with customer authentication and ownership-scoped
+routes. See [API setup and security](docs/api.md) and
+[database setup and design](docs/database-design.md).
 
 ## Current rules
 
@@ -34,18 +34,23 @@ is ignored by Git and is not loaded by domain code. PawaPay settings load only w
 the integration is explicitly initialized. See [sandbox setup](docs/pawapay-sandbox.md)
 for token creation, the local status probe, and the opt-in real connectivity test.
 
-## Planned integrations
+## Integrations and operational notes
 
-- PawaPay sandbox for payment initiation and investigation.
-- Groq for the support and verification agents.
-- Gemini Live API free tier for the voice prototype, subject to available quotas.
-- PostgreSQL for persistence.
-- A local callback endpoint exposed through ngrok during sandbox development.
+- PawaPay sandbox is used for payment initiation and investigation.
+- Groq powers the support and verification agents; the API message route requires
+  valid credentials.
+- Gemini Live API is selected for the future voice prototype, subject to available
+  quotas.
+- PostgreSQL is the application database; migrations are explicit and are not run
+  automatically at startup.
+- During sandbox development, the deposit callback may be exposed through a
+  development tunnel such as ngrok, while preserving the provider source-IP check.
 
 PawaPay deposit initiation/status lookup, LangGraph orchestration, customer-support
-and independent verification agents, deterministic action policy, and PostgreSQL
-persistence for disputes, conversations, agent runs, verification, and audit records
-are implemented. FastAPI authentication/endpoints, signed callbacks, voice, backend
-acceptance, and deployment remain pending. The policy layer is not a substitute for
-authorization checks at execution endpoints. Real customer information must not be
-used in the free-tier voice prototype.
+and independent verification agents, deterministic action policy, PostgreSQL
+persistence, and core FastAPI authentication/endpoints are implemented. Deposit
+callbacks are restricted to PawaPay's documented sandbox source IP and validated
+against stored transaction data. Refund callback processing, rate limiting, voice,
+backend acceptance, and deployment remain pending. The policy layer is not a
+substitute for authorization checks at execution endpoints. Real customer information
+must not be used in the free-tier voice prototype.

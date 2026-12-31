@@ -138,6 +138,7 @@ async def append_message(
         role=role,
         content=content,
     )
+    conversation.updated_at = func.now()
     session.add(message)
     await session.flush()
     return message
